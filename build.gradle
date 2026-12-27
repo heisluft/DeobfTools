@@ -13,14 +13,10 @@ java {
     withSourcesJar()
 }
 
-tasks.withType(JavaCompile.class).configureEach {
-    options.encoding = 'UTF-8'
-}
-
 repositories {
     mavenCentral()
     maven {
-        url 'https://heisluft.de/maven/'
+        url = 'https://heisluft.de/maven/'
     }
 }
 
