@@ -1,6 +1,7 @@
 package de.heisluft.deobf.tooling;
 
 import de.heisluft.function.Tuple2;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Type;
@@ -41,7 +42,6 @@ public class ExceptionMapper implements Util {
     }
     return ExInferringMV.addedExceptions;
   }
-
 
   private boolean isRuntimeOrErrorClass(ClassNode cn) {
     String sup = cn.superName;
@@ -429,6 +429,47 @@ public class ExceptionMapper implements Util {
       return false;
     }
 
+    private static String desc(String type) {
+      if(type == null) return "null";
+      if(type.startsWith("[") || type.endsWith(";")) return type;
+      return switch(type) {
+        case "Z", "C", "J", "I", "S", "B", "D", "F" -> type;
+        default -> "L" + type + ";";
+      };
+    }
+
+    private boolean isSignificant(String exDesc, List<String> caughtExceptions) {
+      if(exDesc.equals("null")) return false;
+      String exType = exDesc.substring(1, exDesc.length() - 1);
+      if(caughtExceptions.stream().filter(Objects::nonNull).anyMatch(ex-> {
+        if(exType.equals(ex)) return true;
+        String s = exType;
+        while (classNodes.containsKey(s)) {
+          s = classNodes.get(s).superName;
+          if(s.equals(ex)) return true;
+        }
+        ClassNode exNode = provider.getClassNode(ex);
+        if(exNode == null) return false;
+        ClassNode caughtExNode = provider.getClassNode(s);
+        while(caughtExNode != null) {
+          if(caughtExNode.name.equals(exNode.name)) return true;
+          caughtExNode = provider.getClassNode(caughtExNode.superName);
+        }
+        return false;
+      })) return false;
+      if(ExceptionMapper.runtimeExesAndErrors.contains(exType)) return false;
+      if(ExceptionMapper.exClasses.contains(exType)) return true;
+      ClassNode nExType = provider.getClassNode(exType);
+      ClassNode errNode = provider.getClassNode("java/lang/Error");
+      ClassNode rExNode = provider.getClassNode("java/lang/RuntimeException");
+      ClassNode curr = nExType;
+      while(curr != null) {
+        if(errNode.name.equals(curr.name) || rExNode.name.equals(curr.name) || caughtExceptions.contains(curr.name)) return false;
+        curr = provider.getClassNode(curr.superName);
+      }
+      return true;
+    }
+
     public void visitJumpInsn(int opcode, Label label) {
       if(GOTO != opcode && JSR != opcode) {
         stack.pop();
@@ -478,54 +519,20 @@ public class ExceptionMapper implements Util {
       else if(opcode == ALOAD) stack.push(locals.get(var));
       else {
         String pop = stack.pop();
-        if (opcode == ISTORE) stack.push("I");
-        else if (opcode == LSTORE) stack.push("J");
-        else if (opcode == FSTORE) stack.push("F");
-        else if (opcode == DSTORE) stack.push("D");
+        if (opcode == ISTORE) locals.put(var, "I");
+        else if (opcode == LSTORE) locals.put(var, "J");
+        else if (opcode == FSTORE) locals.put(var, "F");
+        else if (opcode == DSTORE) locals.put(var, "D");
         else if (opcode == ASTORE) locals.put(var, pop);
       }
       super.visitVarInsn(opcode, var);
     }
 
-    static String desc(String type) {
-      if(type == null) return "null";
-      if(type.startsWith("[") || type.endsWith(";")) return type;
-      return switch(type) {
-        case "Z", "C", "J", "I", "S", "B", "D", "F" -> type;
-        default -> "L" + type + ";";
-      };
-    }
-
-    private boolean isSignificant(String exDesc, List<String> caughtExceptions) {
-      if(exDesc.equals("null")) return false;
-      String exType = exDesc.substring(1, exDesc.length() - 1);
-      if(caughtExceptions.stream().filter(Objects::nonNull).anyMatch(ex-> {
-        if(exType.equals(ex)) return true;
-        String s = exType;
-        while (classNodes.containsKey(s)) {
-          s = classNodes.get(s).superName;
-          if(s.equals(ex)) return true;
-        }
-        ClassNode exNode = provider.getClassNode(ex);
-        if(exNode == null) return false;
-        ClassNode caughtExNode = provider.getClassNode(s);
-        while(caughtExNode != null) {
-          if(caughtExNode.name.equals(exNode.name)) return true;
-          caughtExNode = provider.getClassNode(caughtExNode.superName);
-        }
-        return false;
-      })) return false;
-      if(ExceptionMapper.runtimeExesAndErrors.contains(exType)) return false;
-      if(ExceptionMapper.exClasses.contains(exType)) return true;
-      ClassNode nExType = provider.getClassNode(exType);
-      ClassNode errNode = provider.getClassNode("java/lang/Error");
-      ClassNode rExNode = provider.getClassNode("java/lang/RuntimeException");
-      ClassNode curr = nExType;
-      while(curr != null) {
-        if(errNode.name.equals(curr.name) || rExNode.name.equals(curr.name) || caughtExceptions.contains(curr.name)) return false;
-        curr = provider.getClassNode(curr.superName);
-      }
-      return true;
+    public void visitInvokeDynamicInsn(String name, String descriptor, Handle bsm, Object... bsmArgs) {
+      for (int i = 0; i < Type.getArgumentTypes(descriptor).length; i++) stack.pop();
+      Type ret = Type.getReturnType(descriptor);
+      if (ret.getSort() != Type.VOID) stack.push(ret.getDescriptor());
+      super.visitInvokeDynamicInsn(name, descriptor, bsm, bsmArgs);
     }
   }
 }
