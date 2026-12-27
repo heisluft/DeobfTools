@@ -7,6 +7,5 @@ build/
 out/
 
 #Project specific
-*-deobf.jar
-*-mapped.jar
-*-at.jar
+*.jar
+*.frg2
