@@ -475,7 +475,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
           builder.addClassMapping(inner, outer + "$" + i);
           if(classes.get(outer).methods.stream().noneMatch(mn -> mn.name.equals(method._1) && mn.desc.equals(method._2) && (mn.access & ACC_STATIC) != 0)) {
             FieldNode[] syns = innerNode.fields.stream().filter(fn -> (fn.access & ACC_SYNTHETIC) != 0).toArray(FieldNode[]::new);
-            builder.addFieldMapping(inner, syns[syns.length - 1].name, "this$0", syns[syns.length - 1].desc); //we only need the last syn field, as we can't restore values
+            builder.addFieldMapping(inner, syns[syns.length - 1].name, syns[syns.length - 1].desc, "this$0"); //we only need the last syn field, as we can't restore values
           } // else it is a static anonymous class, and we do not restore vals;
         });
       });
@@ -492,7 +492,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
         outerNode.innerClasses.add(icn);
         innerNode.innerClasses.add(icn);
         builder.addClassMapping(inner, outer + "$" + innerSimpleName);
-        innerNode.fields.stream().filter(fn -> (fn.access & ACC_SYNTHETIC) != 0).findFirst().ifPresent(fn -> builder.addFieldMapping(inner, fn.name, "this$0", fn.desc));
+        innerNode.fields.stream().filter(fn -> (fn.access & ACC_SYNTHETIC) != 0).findFirst().ifPresent(fn -> builder.addFieldMapping(inner, fn.name, fn.desc, "this$0"));
       });
     });
   }
