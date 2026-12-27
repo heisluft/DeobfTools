@@ -58,7 +58,7 @@ public class ExceptionMapper implements Util {
     String sup = cn.superName;
     switch(sup) {
       case "java/lang/Throwable", "java/lang/Exception" -> {return true;}
-      case "java/lang/Object", "java/lang/RuntimeException" -> {return false;}
+      case "java/lang/Object", "java/lang/RuntimeException", "java/lang/Error" -> {return false;}
     }
     ClassNode supC = provider.getClassNode(sup);
     if(supC != null) return isExceptionClass(supC);
@@ -68,7 +68,6 @@ public class ExceptionMapper implements Util {
   public static class ExInferringMV extends MethodVisitor implements Util {
 
     private final String className;
-    private MethodNode node;
     private MethodID methodID;
 
     private final Stack<String> stack = new Stack<>();
@@ -84,7 +83,7 @@ public class ExceptionMapper implements Util {
 
     private final JDKClassProvider provider;
 
-    private static final Map<MethodNode, Set<MethodID>> calledMethods = new HashMap<>();
+    private static final Map<MethodID, Set<MethodID>> calledMethods = new HashMap<>();
     private static final Map<MethodID, List<String>> addedExceptions = new HashMap<>();
     private static Set<MethodID> lastDirty = new HashSet<>();
     private static Set<MethodID> currentDirty = new HashSet<>();
@@ -97,11 +96,10 @@ public class ExceptionMapper implements Util {
     }
 
     public void accept(MethodNode node) {
-      this.node = node;
       this.methodID = new MethodID(className, node.name, node.desc);
       if(addedExceptions.containsKey(methodID)) return;
       if(firstPass && Util.hasNone(node.access, ACC_PRIVATE, ACC_STATIC)) computeHierarchy(classNodes.get(className), node.name, node.desc);
-      if(!firstPass && (!calledMethods.containsKey(node) || calledMethods.get(node).stream().noneMatch(lastDirty::contains))) return;
+      if(!firstPass && (!calledMethods.containsKey(methodID) || calledMethods.get(methodID).stream().noneMatch(lastDirty::contains))) return;
       Type[] argTypes = Type.getArgumentTypes(node.desc);
       boolean isInstance = (node.access & ACC_STATIC) == 0;
       if(isInstance) locals.put(0, "L" + className + ";");
@@ -331,7 +329,7 @@ public class ExceptionMapper implements Util {
 
     public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
       MethodID id = new MethodID(owner, name, descriptor);
-      if(!(owner.equals(className) && name.equals(node.name) && descriptor.equals(node.desc))) calledMethods.computeIfAbsent(node, k -> new HashSet<>()).add(id);
+      if(!methodID.equals(id)) calledMethods.computeIfAbsent(methodID, k -> new HashSet<>()).add(id);
       Type[] argTypes = Type.getArgumentTypes(descriptor);
       for(int i = 0; i < argTypes.length; i++) stack.pop();
       if(opcode != INVOKESTATIC) stack.pop();
