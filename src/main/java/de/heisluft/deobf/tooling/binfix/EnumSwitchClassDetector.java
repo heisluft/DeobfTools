@@ -57,14 +57,14 @@ public class EnumSwitchClassDetector implements Util, MappingsProvider {
   }
 
   /**
-   * Enum Switch classes have one package-private, static final int array, the lookupTable
+   * Enum Switch classes have one package-private or public, static final int array, the lookupTable
    * This checks whether the given field node matches this pattern
    *
    * @param fn the field node to check
    * @return true if the field could have been a lookup table, false otherwise
    */
   private static boolean isLookupTableCandidate(FieldNode fn) {
-    return "[I".equals(fn.desc) && fn.access == 0x1018;
+    return "[I".equals(fn.desc) && (fn.access & 0x1018) == 0x1018;
   }
 
   /**
@@ -74,7 +74,7 @@ public class EnumSwitchClassDetector implements Util, MappingsProvider {
    */
   void restoreMeta(Map<String, ClassNode> classes, Set<String> dirtyClasses) {
     Map<String, String> candidates = new HashMap<>();
-    classes.values().stream().filter(cn -> (cn.access & Opcodes.ACC_SYNTHETIC) != 0 && cn.fields.size() == 1 && isLookupTableCandidate(cn.fields.get(0))).forEach(n -> candidates.put(n.name, n.fields.get(0).name));
+    classes.values().stream().filter(cn -> (cn.access & Opcodes.ACC_SYNTHETIC) != 0 && cn.fields.size() == 1 && isLookupTableCandidate(cn.fields.getFirst())).forEach(n -> candidates.put(n.name, n.fields.getFirst().name));
     Map<String, Set<String>> uses = new HashMap<>();
     classes.values().forEach(cn ->
         cn.methods.forEach(mn ->
