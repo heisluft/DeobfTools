@@ -1,6 +1,6 @@
 [submodule "remap-tests"]
 	path = remap-tests
-	url = root@heisluft.de:/srv/git/remap-tests-upstream.git
+	url = cmci@heisluft.de:git/remap-tests
 [submodule "mappings"]
 	path = mappings
 	url = git@github.com:heisluft/MappingsLibrary.git
