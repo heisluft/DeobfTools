@@ -30,21 +30,17 @@ public class JSONFormatter {
       Map.Entry<?, ?> entry = iterator.next();
       if(!(entry.getKey() instanceof String)) continue;
       Object value = entry.getValue();
-      for(int i = 0; i < indent; i++) builder.append("  ");
-      builder.append("  \"").append(entry.getKey()).append("\": ");
-      if(value instanceof Map)
-        builder.append(toJSONString((Map<?, ?>) value, indent + 1));
-      else if(value instanceof Collection)
-        builder.append(toJSONString((Collection<?>) value, indent + 1));
-      else if(value instanceof String)
-        builder.append('"').append(value).append('"');
-      else
-        builder.append(value); // This assumes all entries within the map are actually valid json values
+      builder.repeat("  ", Math.max(0, indent)).append("  \"").append(entry.getKey()).append("\": ");
+      switch(value) {
+        case Map<?, ?> map1 -> builder.append(toJSONString(map1, indent + 1));
+        case Collection<?> collection -> builder.append(toJSONString(collection, indent + 1));
+        case String s -> builder.append('"').append(value).append('"');
+        case null, default -> builder.append(value); // This assumes all entries within the map are actually valid json values
+      }
       if(iterator.hasNext()) builder.append(',');
       builder.append('\n');
     }
-    for(int i = 0; i < indent; i++) builder.append("  ");
-    return builder.append('}').toString();
+    return builder.repeat("  ", Math.max(0, indent)).append('}').toString();
   }
 
   /**
@@ -66,10 +62,12 @@ public class JSONFormatter {
     StringBuilder builder = new StringBuilder("[");
     for(Iterator<?> iterator = collection.iterator(); iterator.hasNext(); ) {
       Object o = iterator.next();
-      if(o instanceof String) builder.append('"').append(o).append('"');
-      else if(o instanceof Collection) builder.append(toJSONString((Collection<?>) o, indent));
-      else if(o instanceof Map) builder.append(toJSONString((Map<?, ?>) o, indent));
-      else builder.append(o);
+      switch(o) {
+        case String s -> builder.append('"').append(o).append('"');
+        case Collection<?> collection1 -> builder.append(toJSONString(collection1, indent));
+        case Map<?, ?> map -> builder.append(toJSONString(map, indent));
+        case null, default -> builder.append(o);
+      }
       if(iterator.hasNext()) builder.append(", ");
     }
     return builder.append("]").toString();
