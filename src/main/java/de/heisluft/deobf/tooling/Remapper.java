@@ -14,6 +14,9 @@ import org.objectweb.asm.tree.MultiANewArrayInsnNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -130,10 +133,11 @@ public class Remapper implements Util {
               else fieldNode.owner = mappings.getClassName(fieldNode.owner);
             }
             case MethodInsnNode methodNode -> {
-              methodNode.name = classNodes.containsKey(methodNode.owner) ? remapMethodName(classNodes.get(methodNode.owner), methodNode.name, methodNode.desc, mappings) : methodNode.name;
-              if(methodNode.owner.startsWith("[")) methodNode.owner = mappings.remapDescriptor(methodNode.owner);
-                //If we cant go for inheritance (e.g. the target class is outside the remapped classpath), try to directly match the method name
+              if(classNodes.containsKey(methodNode.owner)) methodNode.name = remapMethodName(classNodes.get(methodNode.owner), methodNode.name, methodNode.desc, mappings);
+              //If we cant go for inheritance (e.g. the target class is outside the remapped classpath), try to directly match the method name
               else if(mappings.hasMethodMapping(methodNode.owner, methodNode.name, methodNode.desc)) methodNode.name = mappings.getMethodName(methodNode.owner, methodNode.name, methodNode.desc);
+
+              if(methodNode.owner.startsWith("[")) methodNode.owner = mappings.remapDescriptor(methodNode.owner);
               else methodNode.owner = mappings.getClassName(methodNode.owner);
               methodNode.desc = mappings.remapDescriptor(methodNode.desc);
             }
@@ -189,9 +193,22 @@ public class Remapper implements Util {
       }
       try(ZipFile zf = new ZipFile(inputPath.toFile())) {
         zf.stream()
+            .filter(e -> !e.isDirectory())
             .filter(e -> !e.getName().endsWith(".class"))
-            //.filter(e -> dontCopy.stream().noneMatch(e.getName()::startsWith))
-            .forEach(s -> {});
+            .filter(e -> ignoreRules.stream().noneMatch(i -> i.test(e.getName())))
+            .forEach(s -> {
+              Path dest = fs.getPath("/" + s.getName());
+              try {
+                if(dest.getParent() != null) Files.createDirectories(dest.getParent());
+                try(InputStream is = zf.getInputStream(s); OutputStream os = Files.newOutputStream(dest)) {
+                  is.transferTo(os);
+                }
+              } catch(IOException e) {
+                throw new UncheckedIOException(e);
+              }
+            });
+      } catch(UncheckedIOException e) {
+        throw e.getCause();
       }
     }
   }
