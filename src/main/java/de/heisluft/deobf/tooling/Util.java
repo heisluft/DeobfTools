@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
 /**
@@ -63,6 +64,25 @@ public interface Util {
     }
   }
 
+  public static Predicate<String> globMatcher(String glob) {
+    StringBuilder builder = new StringBuilder("^");
+    for(int i = 0; i < glob.length(); i++) {
+      char c = glob.charAt(i);
+      switch(c) {
+        case '*':
+          if(i+1 < glob.length() && glob.charAt(i + 1) == '*') {
+            builder.append(".*");
+            i++;
+          } else builder.append("[^/]*");
+          break;
+        case '[', ']', '(', ')', '$', '^', '\\', '{', '}', '.', '?', '+', '|':
+          builder.append('\\');
+        default: builder.append(c);
+      }
+    }
+    return Pattern.compile(builder.append("$").toString()).asMatchPredicate();
+  }
+
   /**
    * Parses all class files from a given jar file and groups them by their names.
    *
@@ -81,18 +101,18 @@ public interface Util {
    *
    * @param path
    *     the path to parse from
-   * @param ignored
+   * @param ignoreRules
    *     a list of strings to exclude a class from being parsed if its path starts with any of the given patterns.
    * @param parseFlags
    *     the flags passed to the class reader
    * @return the resulting map, keys are ClassNode#name, values are the class nodes themselves
    * @throws IOException if any of the jars classes could not be parsed
    */
-  default Map<String, ClassNode> parseClasses(Path path, List<String> ignored, int parseFlags) throws IOException {
+  default Map<String, ClassNode> parseClasses(Path path, List<Predicate<String>> ignoreRules, int parseFlags) throws IOException {
     Map<String, ClassNode> result = new HashMap<>();
     try(ZipFile zf = new ZipFile(path.toFile())) {
       zf.stream()
-          .filter(e -> ignored.stream().noneMatch(e.getName()::startsWith) && e.getName().endsWith(".class"))
+          .filter(e -> ignoreRules.stream().noneMatch(i -> i.test(e.getName())) && e.getName().endsWith(".class"))
           .map(e -> {
             try(InputStream is = zf.getInputStream(e)) {
               ClassReader cr = new ClassReader(is);

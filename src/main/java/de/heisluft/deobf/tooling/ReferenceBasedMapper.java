@@ -197,10 +197,10 @@ public class ReferenceBasedMapper implements Util {
   private final InheritanceTree inheritanceTree = new InheritanceTree();
   private final InheritableAnalyzer inheritableAnalyzer = new InheritableAnalyzer();
 
-  private ReferenceBasedMapper(JDKClassProvider jdkProvider, Path jar, Path ref, List<String> ignorePaths) throws IOException {
-    refClasses = parseClasses(ref, ignorePaths, SKIP_DEBUG);
+  private ReferenceBasedMapper(JDKClassProvider jdkProvider, Path jar, Path ref, List<Predicate<String>> ignoreRules) throws IOException {
+    refClasses = parseClasses(ref, ignoreRules, SKIP_DEBUG);
     refClassReprs = new HashMap<>();
-    classes = parseClasses(jar, ignorePaths, SKIP_DEBUG);
+    classes = parseClasses(jar, ignoreRules, SKIP_DEBUG);
     classReprs = new HashMap<>();
     refClasses.forEach((name, node) -> {
       refClassReprs.put(name, ClassRepr.of(node));
@@ -496,7 +496,7 @@ public class ReferenceBasedMapper implements Util {
 
   public static void main(String[] args) throws IOException, NoSuchAlgorithmException {
     OptionParser parser = new OptionParser(new Command("class", null), new Command("members", null));
-    List<String> ignorePaths = new ArrayList<>();
+    List<Predicate<String>> ignoreRules = new ArrayList<>();
     var jarArg = ArgDefinition.arg("jar", Path.class).build();
     var refJarArg = ArgDefinition.arg("referenceJar", Path.class).build();
     var cpOpt = OptionDefinition.valued("jdk-path", Path.class)
@@ -504,8 +504,8 @@ public class ReferenceBasedMapper implements Util {
         .build();
     var ignoreOption = OptionDefinition.valued("ignore-paths")
         .mapValue(s -> s.split(";"))
-        .mapValue(Arrays::asList)
-        .build(ignorePaths::addAll);
+        .mapValue(s -> Arrays.stream(s).map(Util::globMatcher).toList())
+        .build(ignoreRules::addAll);
     parser.getCommands().forEach(cmd -> {
       cmd.addOptions(cpOpt,  ignoreOption);
       cmd.addRequiredArgs(jarArg, refJarArg);
@@ -519,7 +519,7 @@ public class ReferenceBasedMapper implements Util {
         result.getOption(cpOpt, JDKClassProvider::new),
         result.getArg(jarArg),
         result.getArg(refJarArg),
-        ignorePaths
+        ignoreRules
     );
     switch (result.subcommand) {
       case "class":

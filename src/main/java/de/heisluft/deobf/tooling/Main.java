@@ -33,7 +33,7 @@ public class Main {
   }
 
   public static void main(String[] args) throws IOException {
-    List<String> ignoredPaths = new ArrayList<>();
+    List<Predicate<String>> ignoreRules = new ArrayList<>();
     AtomicReference<Mappings> supplementaryMappings = new AtomicReference<>();
     ArgDefinition<Path> outPath = ArgDefinition.arg("outputPath", Path.class).validatedBy(p -> Files.exists(p) && !Files.isWritable(p) ? invalid("output path is not writable") : valid()).build();
     OptionDefinition<JDKClassProvider> jdkPath = valued("jdk", Path.class)
@@ -66,10 +66,10 @@ public class Main {
         new Command("writeFRG2", "Parses <mappings> and emits corresponding FRG2 mappings to <output>. Needs the file mapped by <mappings> as <input> for computing exception data and field descriptors.")
     );
     parser.addOptions(eachOf("map", "remap", "writeFRG2"), valued("ignorepaths")
-        .description("A List of paths to ignore from the input jar. Multiple Paths are separated using ; (semicolon). These Paths are treated as wildcards. For example, -i com;org/unwanted/ would lead the program to exclude all paths starting with either 'com' or 'org/unwanted/' eg. 'com/i.class', 'computer.xml', 'org/unwanted/b.gif'. This option will be ignored for tasks only operating on mappings", "pathsToIgnore")
+        .description("A List of paths to ignore from the input jar. Multiple Paths are separated using the system path separator. The paths are relative to the root directory, globbing is supported. This option will be ignored for tasks only operating on mappings", "pathsToIgnore")
         .mapValue(s -> s.split(";"))
-        .mapValue(Arrays::asList)
-        .build(ignoredPaths::addAll)
+        .mapValue(arr -> Arrays.stream(arr).map(Util::globMatcher).toList())
+        .build(ignoreRules::addAll)
     );
     parser.addOptions(eachOf("remap"), noBridgeStrip, explicitExceptions);
     parser.addOptions(eachOf("writeFRG2"), regenerateFieldDescriptors, recomputeExceptionData, jdkPath);
@@ -135,7 +135,7 @@ public class Main {
             System.out.println("The output path must not match the input path.");
             return;
           }
-          new Remapper().remapJar(inputPath, mHandler.parseMappings(mappingsPath), result.getArg(outPath), ignoredPaths, !result.isSet(noBridgeStrip), result.isSet(explicitExceptions));
+          new Remapper().remapJar(inputPath, mHandler.parseMappings(mappingsPath), result.getArg(outPath), ignoreRules, !result.isSet(noBridgeStrip), result.isSet(explicitExceptions));
           break;
         case "genReverseMappings":
           mHandler.writeMappings(mHandler.parseMappings(inputPath).generateReverseMappings(), mappingsPath);
@@ -145,13 +145,13 @@ public class Main {
           oHandler.writeMappings(new MappingsGenerator(
               mHandler.parseMappings(mappingsPath),
               result.getOption(jdkPath, JDKClassProvider::new)
-          ).generateMappings(inputPath, ignoredPaths, result.isSet(regenerateFieldDescriptors), result.isSet(recomputeExceptionData), true), result.getArg(outPath));
+          ).generateMappings(inputPath, ignoreRules, result.isSet(regenerateFieldDescriptors), result.isSet(recomputeExceptionData), true), result.getArg(outPath));
           break;
         default:
           mHandler.writeMappings(new MappingsGenerator(
               supplementaryMappings.get(),
               result.getOption(jdkPath, JDKClassProvider::new)
-          ).generateMappings(inputPath, ignoredPaths, result.isSet(regenerateFieldDescriptors), result.isSet(recomputeExceptionData), false), mappingsPath);
+          ).generateMappings(inputPath, ignoreRules, result.isSet(regenerateFieldDescriptors), result.isSet(recomputeExceptionData), false), mappingsPath);
           break;
       }
     } catch(IOException e) {

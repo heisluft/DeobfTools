@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -185,7 +187,7 @@ public class MappingsGenerator implements Util {
    *
    * @param input
    *     the jar to generate for
-   * @param ignored
+   * @param ignoreRules
    *     a list of paths to be ignored. these paths will be loaded to gather inheritance info but
    *     will not have mappings emitted
    * @param regenerateFieldDescriptors
@@ -197,12 +199,12 @@ public class MappingsGenerator implements Util {
    * @throws IOException
    *     if the jar file could not be read correctly
    */
-  public Mappings generateMappings(Path input, List<String> ignored, boolean regenerateFieldDescriptors, boolean computeExceptionData, boolean noop) throws IOException {
+  public Mappings generateMappings(Path input, List<Predicate<String>> ignoreRules, boolean regenerateFieldDescriptors, boolean computeExceptionData, boolean noop) throws IOException {
     if(!Files.isRegularFile(input)) throw new FileNotFoundException(input.toString());
     if(!Files.isReadable(input)) throw new IOException("Cannot read from " + input);
     classNodes.putAll(parseClasses(input));
     Set<String> packages = classNodes.values().stream().filter(p -> p.name.contains("/")).map(p -> p.name.substring(0, p.name.lastIndexOf("/"))).collect(Collectors.toSet());
-    classNodes.values().stream().map(n -> n.name).filter(cn -> ignored.stream().noneMatch(cn::startsWith)).filter(cn -> !builder.hasClassMapping(cn)).forEach(cn -> {
+    classNodes.values().stream().map(n -> n.name).filter(cn -> ignoreRules.stream().noneMatch(r -> r.test(cn))).filter(cn -> !builder.hasClassMapping(cn)).forEach(cn -> {
       if(noop) return;
       String modifiedName = cn;
       // Reserved Words should be escaped automatically
@@ -230,21 +232,21 @@ public class MappingsGenerator implements Util {
           modifiedName = modifiedName.substring(0, lastSlash) + "/_" + modifiedName.substring(lastSlash + 1);
         }
       }
-      if(ignored.stream().noneMatch(modifiedName::startsWith))
+      if(ignoreRules.stream().noneMatch(i -> i.test(cn)))
         builder.addClassMapping(cn, modifiedName);
     });
 
     if(computeExceptionData) {
       builder.clearExceptionsAndParameters();
       new ExceptionMapper(provider).analyzeExceptions(input).forEach((s, exceptions) -> {
-        if(ignored.stream().anyMatch(s.className()::startsWith)) return;
+        if(ignoreRules.stream().anyMatch(i -> i.test(s.className()))) return;
         builder.addExceptions(s.className(), s.methodName(), s.methodDesc(), exceptions);
       });
     }
 
     AtomicInteger fieldCounter = new AtomicInteger(1);
     AtomicInteger methodCounter = new AtomicInteger(1);
-    classNodes.values().stream().sorted(Comparator.comparing(classNode -> classNode.name)).filter(c -> ignored.stream().noneMatch(c.name::startsWith)).forEach(cn -> {
+    classNodes.values().stream().sorted(Comparator.comparing(classNode -> classNode.name)).filter(c -> ignoreRules.stream().noneMatch(i -> i.test(c.name))).forEach(cn -> {
       gatherInheritedMethods(cn.superName);
       cn.interfaces.forEach(this::gatherInheritedMethods);
       cn.fields.forEach(fn -> {

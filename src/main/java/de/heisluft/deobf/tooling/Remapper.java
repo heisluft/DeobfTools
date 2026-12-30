@@ -18,7 +18,9 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.zip.ZipFile;
 
 //TODO: Think about a clever way to restore generic signatures on fields and based on that, methods
 //TODO: Come up with an idea on how to restore generic signatures of obfuscated classes with the help of the specialized subclass bridge methods
@@ -74,9 +76,9 @@ public class Remapper implements Util {
     return (access & Opcodes.ACC_SYNTHETIC) == Opcodes.ACC_SYNTHETIC;
   }
 
-  public void remapJar(Path inputPath, Mappings mappings, Path outputPath, List<String> ignorePaths,
+  public void remapJar(Path inputPath, Mappings mappings, Path outputPath, List<Predicate<String>> ignoreRules,
       boolean stripBridgeAccess, boolean explicitExceptions) throws IOException {
-    classNodes.putAll(parseClasses(inputPath, ignorePaths, 0));
+    classNodes.putAll(parseClasses(inputPath, ignoreRules, 0));
     classNodes.values().forEach(node -> {
           node.methods.forEach(mn -> {
             if(stripBridgeAccess && isSynthetic(mn.access) && !Type.getInternalName(Enum.class).equals(node.superName) && (mn.access & Opcodes.ACC_BRIDGE) == Opcodes.ACC_BRIDGE) {
@@ -184,6 +186,12 @@ public class Remapper implements Util {
         n.accept(w);
         if(n.name.contains("/")) Files.createDirectories(fs.getPath(n.name.substring(0, n.name.lastIndexOf('/'))));
         Files.write(fs.getPath(n.name + ".class"), w.toByteArray());
+      }
+      try(ZipFile zf = new ZipFile(inputPath.toFile())) {
+        zf.stream()
+            .filter(e -> !e.getName().endsWith(".class"))
+            //.filter(e -> dontCopy.stream().noneMatch(e.getName()::startsWith))
+            .forEach(s -> {});
       }
     }
   }
