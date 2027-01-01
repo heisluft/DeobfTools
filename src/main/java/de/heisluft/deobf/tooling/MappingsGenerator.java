@@ -4,8 +4,7 @@ import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsBuilder;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.*;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -15,7 +14,6 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -256,7 +254,7 @@ public class MappingsGenerator implements Util {
         }
         if(noop) return;
         // Automatically emit enum $VALUES mapping
-        if(cn.superName.equals(Type.getInternalName(Enum.class)) && fn.desc.equals("[L" + cn.name + ";") && hasAll(fn.access, Opcodes.ACC_STATIC, Opcodes.ACC_SYNTHETIC, Opcodes.ACC_FINAL, Opcodes.ACC_PRIVATE)) {
+        if(cn.superName.equals("java/lang/Enum") && fn.desc.equals("[L" + cn.name + ";") && hasAll(fn.access, Opcodes.ACC_STATIC, Opcodes.ACC_SYNTHETIC, Opcodes.ACC_FINAL, Opcodes.ACC_PRIVATE)) {
           builder.addFieldMapping(cn.name, fn.name, fn.desc, "$VALUES");
         }
         // Dont generate Mappings for serialVersionUID
@@ -271,8 +269,10 @@ public class MappingsGenerator implements Util {
         if((mn.access & Opcodes.ACC_STATIC) == Opcodes.ACC_STATIC) {
           //exclude public static void main(String[] args);
           if("main".equals(mn.name) && "([Ljava/lang/String;)V".equals(mn.desc) && (mn.access & Opcodes.ACC_PUBLIC) == Opcodes.ACC_PUBLIC && !builder.hasExceptionsFor(cn.name, "main", "(Ljava/lang/String;)V")) return;
-          if(!"<clinit>".equals(mn.name) && !(cn.superName.equals(Type.getInternalName(Enum.class)) && genEnumMetDescs(cn.name).anyMatch(s -> s.equals(mn.name + mn.desc))))
-            builder.addMethodMapping(cn.name, mn.name, mn.desc, "md_" + methodCounter.getAndIncrement() + "_" + mn.name);
+          if (!"<clinit>".equals(mn.name)) {
+            if (!(cn.superName.equals("java/lang/Enum") && genEnumMetDescs(cn.name).anyMatch(s -> s.equals(mn.name + mn.desc))))
+              builder.addMethodMapping(cn.name, mn.name, mn.desc, "md_" + methodCounter.getAndIncrement() + "_" + mn.name);
+          } else if(cn.superName.equals("java/lang/Enum")) examineEnumClinit(cn.name, mn);
         } else if(noneContains(mn.name + mn.desc, superMDs, ifaceMDs, OBJECT_MDS))
           if("<init>".equals(mn.name)) {
             if(!builder.hasExceptionsFor(cn.name, mn.name, mn.desc)) return;
@@ -283,6 +283,42 @@ public class MappingsGenerator implements Util {
     return builder.build();
   }
 
+  private void examineEnumClinit(String cn, MethodNode clinit) {
+    var ain = clinit.instructions.getFirst();
+    while (ain != null) {
+      if(ain.getOpcode() != Opcodes.NEW || !cn.equals(((TypeInsnNode) ain).desc)) {
+        ain = ain.getNext();
+        continue;
+      }
+      do ain = ain.getNext(); while (ain != null && ain.getOpcode() == -1);
+      if(ain == null) return;
+      if(ain.getOpcode() != Opcodes.DUP) {
+        ain = ain.getNext();
+        continue;
+      }
+      do ain = ain.getNext(); while (ain != null && ain.getOpcode() == -1);
+      if(ain == null) return;
+      if(!(ain instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String deobfFName)) {
+        ain = ain.getNext();
+        continue;
+      }
+      do ain = ain.getNext(); while (ain != null && ain.getOpcode() == -1);
+      if(ain == null) return;
+      if(Opcodes.BIPUSH != ain.getOpcode() && Opcodes.SIPUSH != ain.getOpcode() &&
+          !(ain.getOpcode() >= Opcodes.ICONST_0 && ain.getOpcode() <= Opcodes.ICONST_5) &&
+          (!(ain instanceof LdcInsnNode ldc2) || !(ldc2.cst instanceof Integer))
+        ) {
+        ain = ain.getNext();
+        continue;
+      }
+      // We have been diligent so far, ordinal and constant name follow a fixed scheme, we don't control the custom
+      // constructor parameters and assume they do not init a static var elsewhere.
+      do ain = ain.getNext(); while (ain != null && (ain.getOpcode() != Opcodes.PUTSTATIC));
+      if(!(ain instanceof FieldInsnNode fin)) return;
+      builder.addFieldMapping(cn, fin.name, fin.desc, deobfFName);
+      System.out.println("Renaming Enum constant " + cn + "#" + fin.name + " to " + deobfFName + ", matching its name string.");
+    }
+  }
 
   /**
    * Generates enum method descriptors for a given class (namely the valueOf and values methods)
