@@ -1,5 +1,6 @@
 package de.heisluft.deobf.tooling;
 
+import de.heisluft.deobf.mappings.ExtraDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsBuilder;
 import org.objectweb.asm.Opcodes;
@@ -235,10 +236,10 @@ public class MappingsGenerator implements Util {
     });
 
     if(computeExceptionData) {
-      builder.clearExceptionsAndParameters();
+      builder.clearExtraData(ExtraDataKey.EXCEPTIONS);
       new ExceptionMapper(provider).analyzeExceptions(input).forEach((s, exceptions) -> {
         if(ignoreRules.stream().anyMatch(i -> i.test(s.className()))) return;
-        builder.addExceptions(s.className(), s.methodName(), s.methodDesc(), exceptions);
+        builder.provideExtraData(s.className(), s.methodName(), s.methodDesc(), ExtraDataKey.EXCEPTIONS, exceptions);
       });
     }
 
@@ -268,14 +269,14 @@ public class MappingsGenerator implements Util {
         if(noop) return;
         if((mn.access & Opcodes.ACC_STATIC) == Opcodes.ACC_STATIC) {
           //exclude public static void main(String[] args);
-          if("main".equals(mn.name) && "([Ljava/lang/String;)V".equals(mn.desc) && (mn.access & Opcodes.ACC_PUBLIC) == Opcodes.ACC_PUBLIC && !builder.hasExceptionsFor(cn.name, "main", "(Ljava/lang/String;)V")) return;
+          if("main".equals(mn.name) && "([Ljava/lang/String;)V".equals(mn.desc) && (mn.access & Opcodes.ACC_PUBLIC) == Opcodes.ACC_PUBLIC && !builder.hasExtraData(cn.name, "main", "(Ljava/lang/String;)V", ExtraDataKey.EXCEPTIONS)) return;
           if (!"<clinit>".equals(mn.name)) {
             if (!(cn.superName.equals("java/lang/Enum") && genEnumMetDescs(cn.name).anyMatch(s -> s.equals(mn.name + mn.desc))))
               builder.addMethodMapping(cn.name, mn.name, mn.desc, "md_" + methodCounter.getAndIncrement() + "_" + mn.name);
           } else if(cn.superName.equals("java/lang/Enum")) examineEnumClinit(cn.name, mn);
         } else if(noneContains(mn.name + mn.desc, superMDs, ifaceMDs, OBJECT_MDS))
           if("<init>".equals(mn.name)) {
-            if(!builder.hasExceptionsFor(cn.name, mn.name, mn.desc)) return;
+            if(!builder.hasExtraData(cn.name, mn.name, mn.desc, ExtraDataKey.EXCEPTIONS)) return;
             builder.addMethodMapping(cn.name, mn.name, mn.desc, mn.name);
           } else builder.addMethodMapping(cn.name, mn.name, mn.desc, "md_" + methodCounter.getAndIncrement() + "_" + mn.name);
       });

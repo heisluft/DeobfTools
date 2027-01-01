@@ -21,10 +21,10 @@ repositories {
 }
 
 dependencies {
-    implementation 'org.ow2.asm:asm-tree:9.9.1'
+    implementation 'org.ow2.asm:asm-tree:9.11.1'
     implementation 'de.heisluft:futile:1.1.0'
     implementation 'de.heisluft.cli:simple-cli:0.4.0-pre+16'
-    implementation project("mappings")
+    implementation 'de.heisluft.deobf.lib:mappings:2.0.0-pre+1'
 }
 
 shadowJar.manifest.attributes.put('Main-Class', 'de.heisluft.deobf.Main')

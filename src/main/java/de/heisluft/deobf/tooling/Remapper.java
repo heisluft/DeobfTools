@@ -1,5 +1,6 @@
 package de.heisluft.deobf.tooling;
 
+import de.heisluft.deobf.mappings.ExtraDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
@@ -37,13 +38,13 @@ public class Remapper implements Util {
 
   private Set<String> findMethodExceptions(ClassNode cls, String mdName, String mdDesc, Mappings mappings, boolean disableRecursion) {
     //Exception found
-    if(mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExceptions(cls.name, mdName, mdDesc);
+    if(mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExtraData(cls.name, mdName, mdDesc, ExtraDataKey.EXCEPTIONS);
     //Try inheritance
     return disableRecursion ? null : findMethodExceptionsRec(cls, mdName, mdDesc, mappings);
   }
 
   private Set<String> findMethodExceptionsRec(ClassNode cls, String mdName, String mdDesc, Mappings mappings) {
-    if(INHERITABLE_METHODS.getOrDefault(cls.name, new HashSet<>(0)).contains(new ClassMember(mdName, mdDesc)) && mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExceptions(cls.name, mdName, mdDesc);
+    if(INHERITABLE_METHODS.getOrDefault(cls.name, new HashSet<>(0)).contains(new ClassMember(mdName, mdDesc)) && mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExtraData(cls.name, mdName, mdDesc, ExtraDataKey.EXCEPTIONS);
     Set<String> result;
     if(classNodes.containsKey(cls.superName) && mappings.hasClassMapping(cls.superName) && (result = findMethodExceptionsRec(classNodes.get(cls.superName), mdName, mdDesc, mappings)) != null) return result;
     for(String iface : cls.interfaces) if(classNodes.containsKey(iface) && mappings.hasClassMapping(iface) && (result = findMethodExceptionsRec(classNodes.get(iface), mdName, mdDesc, mappings)) != null) return result;
