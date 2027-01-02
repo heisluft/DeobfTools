@@ -1,12 +1,10 @@
 package de.heisluft.deobf.tooling.analysis;
 
 import de.heisluft.deobf.tooling.ClassMember;
-import de.heisluft.stream.BiStream;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;

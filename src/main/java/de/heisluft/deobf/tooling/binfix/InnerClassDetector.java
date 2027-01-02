@@ -1,7 +1,7 @@
 package de.heisluft.deobf.tooling.binfix;
 
+import de.heisluft.deobf.mappings.ExtraMethodDataKey;
 import de.heisluft.deobf.tooling.Util;
-import de.heisluft.function.Tuple2;
 
 import static org.objectweb.asm.Opcodes.*;
 
@@ -147,7 +147,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
    * @return a tuple consisting of either LEGAL, QUALIFYING (both with empty strings) or DISQUALIFYING (with the string
    * holding the reason for disqualification)
    */
-  private static Tuple2<AnonRef, String> getRefType(MethodNode mn, String cName) {
+  private static Map.Entry<AnonRef, String> getRefType(MethodNode mn, String cName) {
     boolean hasNew = false;
     boolean otherRefs = false;
     for(AbstractInsnNode ain : mn.instructions) {
@@ -155,13 +155,13 @@ public class InnerClassDetector implements Util, MappingsProvider {
         case AbstractInsnNode.TYPE_INSN:
           if(!cName.equals(((TypeInsnNode) ain).desc)) continue;
           if(ain.getOpcode() == NEW)
-            if(hasNew) return new Tuple2<>(AnonRef.DISQUALIFYING, "Class was instantiated twice");
+            if(hasNew) return Map.entry(AnonRef.DISQUALIFYING, "Class was instantiated twice");
             else hasNew = true;
-          else return new Tuple2<>(AnonRef.DISQUALIFYING, "Cannot create arrays of or cast to anon classes");
+          else return Map.entry(AnonRef.DISQUALIFYING, "Cannot create arrays of or cast to anon classes");
           break;
         case AbstractInsnNode.FIELD_INSN:
           if(cName.equals(((FieldInsnNode) ain).owner))
-            if(otherRefs) return new Tuple2<>(AnonRef.DISQUALIFYING, "An anonymous class may only be referenced once after creation");
+            if(otherRefs) return Map.entry(AnonRef.DISQUALIFYING, "An anonymous class may only be referenced once after creation");
             else otherRefs = true;
           break;
         case AbstractInsnNode.INVOKE_DYNAMIC_INSN: // TODO: Handle this. MC Classic is java 5, so dont hurry :D
@@ -169,20 +169,20 @@ public class InnerClassDetector implements Util, MappingsProvider {
         case AbstractInsnNode.METHOD_INSN:
           MethodInsnNode min = (MethodInsnNode) ain;
           if(cName.equals(min.owner) && !"<init>".equals(min.name))
-            if(otherRefs) return new Tuple2<>(AnonRef.DISQUALIFYING, "An anonymous class may only be referenced once after creation");
+            if(otherRefs) return Map.entry(AnonRef.DISQUALIFYING, "An anonymous class may only be referenced once after creation");
             else otherRefs = true;
           break;
         case AbstractInsnNode.MULTIANEWARRAY_INSN:
           String desc = ((MultiANewArrayInsnNode)ain).desc;
           if(desc.contains(";") && cName.equals(desc.substring(desc.lastIndexOf('[') + 2, desc.length() - 1))) // Strip leading '['s, 'L' and trailing ';'
-            return new Tuple2<>(AnonRef.DISQUALIFYING, "Cannot create arrays of anonymous classes");
+            return Map.entry(AnonRef.DISQUALIFYING, "Cannot create arrays of anonymous classes");
           break;
         default:
       }
     }
-    return hasNew ? new Tuple2<>(AnonRef.LEGAL, "") :
-        otherRefs ? new Tuple2<>(AnonRef.DISQUALIFYING, "Class is acted upon without creating an ad-hoc instance") :
-            new Tuple2<>(AnonRef.NONE, "");
+    return hasNew ? Map.entry(AnonRef.LEGAL, "") :
+        otherRefs ? Map.entry(AnonRef.DISQUALIFYING, "Class is acted upon without creating an ad-hoc instance") :
+            Map.entry(AnonRef.NONE, "");
   }
 
   /**
@@ -196,7 +196,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
    * @return {@link AccessType#INSTANCE} if the method could have been an instance accessor,
    * {@link AccessType#STATIC} if the method could have been a static accessor, or {@code null} if it is neither
    */
-  private AccessType getMethodAccessType(InsnList insnList, String cName, Set<Tuple2<String, String>> matchedMets) {
+  private AccessType getMethodAccessType(InsnList insnList, String cName, Set<Map.Entry<String, String>> matchedMets) {
     // We found no methods to relay
     if(matchedMets.isEmpty()) return null;
     List<Integer> loadedArgs = new ArrayList<>();
@@ -230,7 +230,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
       // Accessors only relay within their own class
       if(!cName.equals(min.owner)) return null;
       // Only private methods have accessors generated
-      if(!matchedMets.contains(new Tuple2<>(min.name, min.desc))) return null;
+      if(!matchedMets.contains(Map.entry(min.name, min.desc))) return null;
       staticLock = opCode == INVOKESTATIC;
     }
     return staticLock == null ? null : staticLock ? AccessType.STATIC : AccessType.INSTANCE;
@@ -314,10 +314,10 @@ public class InnerClassDetector implements Util, MappingsProvider {
     // the set of all classes, mapped by their respective name
     // a set of all synthetic field names for each class name
     final Map<String, Set<String>> synFields = new HashMap<>();
-    final Map<String, Set<Tuple2<String, String>>> staticAccessors = new HashMap<>();
-    final Map<String, Set<Tuple2<String, String>>> instanceAccessors = new HashMap<>();
+    final Map<String, Set<Map.Entry<String, String>>> staticAccessors = new HashMap<>();
+    final Map<String, Set<Map.Entry<String, String>>> instanceAccessors = new HashMap<>();
     final Map<String, Set<String>> instanceClasses = new HashMap<>();
-    final Map<String, Map<Tuple2<String, String>, Set<String>>> anonInstanceClasses = new HashMap<>();
+    final Map<String, Map<Map.Entry<String, String>, Set<String>>> anonInstanceClasses = new HashMap<>();
     final Map<String, Set<String>> namedInstanceClasses = new HashMap<>();
     final Map<String, String> reverseOuterLookup = new HashMap<>();
 
@@ -382,13 +382,13 @@ public class InnerClassDetector implements Util, MappingsProvider {
         Type[] argTypes = Type.getArgumentTypes(mn.desc);
         AccessType methodAccessType = getMethodAccessType(mn.instructions, cn.name,
             cn.methods.stream().filter(isNonSynPrivMetOfDesc(mn.desc))
-                .map(match -> new Tuple2<>(match.name, match.desc)).collect(Collectors.toSet())
+                .map(match -> Map.entry(match.name, match.desc)).collect(Collectors.toSet())
         );
         if(methodAccessType != null) {
           if(methodAccessType == AccessType.STATIC)
-            staticAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(new Tuple2<>(mn.name, mn.desc));
+            staticAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(Map.entry(mn.name, mn.desc));
           else
-            instanceAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(new Tuple2<>(mn.name, mn.desc));
+            instanceAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(Map.entry(mn.name, mn.desc));
           return;
         }
 
@@ -400,7 +400,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
         // This is only true for static inner getters
         if(argTypes.length == 0) {
           if(isFieldAccessMethod(mn.instructions, cn.name, maybeRetFields))
-            staticAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(new Tuple2<>(mn.name, mn.desc));
+            staticAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(Map.entry(mn.name, mn.desc));
           return;
         }
         // This coveres all instance accessors
@@ -408,7 +408,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
           if(argTypes.length == 2 && incompatibleReturnType(argTypes[1].getDescriptor(), retDesc))
             return;
           if(isFieldAccessMethod(mn.instructions, cn.name, maybeRetFields))
-            instanceAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(new Tuple2<>(mn.name, mn.desc));
+            instanceAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(Map.entry(mn.name, mn.desc));
           return;
         }
         // Two args require the first to be of the classes type
@@ -416,7 +416,7 @@ public class InnerClassDetector implements Util, MappingsProvider {
         // the last type: static mutating accessors
         if(incompatibleReturnType(argTypes[0].getDescriptor(), retDesc)) return;
         if(isFieldAccessMethod(mn.instructions, cn.name, maybeRetFields))
-          staticAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(new Tuple2<>(mn.name, mn.desc));
+          staticAccessors.computeIfAbsent(cn.name, k -> new HashSet<>()).add(Map.entry(mn.name, mn.desc));
       });
     });
 
@@ -426,10 +426,10 @@ public class InnerClassDetector implements Util, MappingsProvider {
       for(ClassNode cn : classes.values()) {
         if(cn.name.equals(name)) continue;
         for(MethodNode m : cn.methods) {
-          Tuple2<AnonRef, String> tup = getRefType(m, name);
-          switch(tup._1) {
+          Map.Entry<AnonRef, String> tup = getRefType(m, name);
+          switch(tup.getKey()) {
             case DISQUALIFYING:
-              System.out.println("Class " + name + " cannot be anonymous: " + tup._2);
+              System.out.println("Class " + name + " cannot be anonymous: " + tup.getValue());
               namedInstanceClasses.computeIfAbsent(outer, k -> new HashSet<>()).add(name);
               return;
             case LEGAL:
@@ -447,33 +447,21 @@ public class InnerClassDetector implements Util, MappingsProvider {
         System.out.println("Class " + name + " is never used. It cannot be anonymous.");
         namedInstanceClasses.computeIfAbsent(outer, k -> new HashSet<>()).add(name);
       } else {
-        anonInstanceClasses.computeIfAbsent(outer, k -> new HashMap<>()).computeIfAbsent(new Tuple2<>(outerMethod.name, outerMethod.desc), k -> new HashSet<>()).add(name);
+        anonInstanceClasses.computeIfAbsent(outer, k -> new HashMap<>()).computeIfAbsent(Map.entry(outerMethod.name, outerMethod.desc), k -> new HashSet<>()).add(name);
       }
     });
 
-    System.out.println("Detected Instance Anonymous Classes:");
-    anonInstanceClasses.forEach((k, v) -> System.out.println(k + ": " + v));
-    System.out.println("Named Instance Inner Classes:");
-    namedInstanceClasses.forEach((k, v) -> System.out.println(k + ": " + v));
-
     anonInstanceClasses.forEach((outer, method2Inners) -> {
       dirtyClasses.add(outer);
-      ClassNode outerNode = classes.get(outer);
       method2Inners.forEach((method, inners) -> {
+        builder.provideExtraData(outer, method.getKey(), method.getValue(), ExtraMethodDataKey.ANONYMOUS_CLASSES, inners);
         inners.forEach(inner -> {
-          dirtyClasses.add(inner);
           ClassNode innerNode = classes.get(inner);
-          InnerClassNode icn = new InnerClassNode(inner, null, null, 0);
-          outerNode.innerClasses.add(icn);
-          innerNode.innerClasses.add(icn);
-          innerNode.outerMethod = method._1;
-          innerNode.outerMethodDesc = method._2;
-          innerNode.outerClass = outer;
           int i = 1;
           String base = outer + "$";
           while (classes.containsKey(base + i) || builder.hasClassRevMapping(base + i)) i++;
           builder.addClassMapping(inner, outer + "$" + i);
-          if(classes.get(outer).methods.stream().noneMatch(mn -> mn.name.equals(method._1) && mn.desc.equals(method._2) && (mn.access & ACC_STATIC) != 0)) {
+          if(classes.get(outer).methods.stream().noneMatch(mn -> mn.name.equals(method.getKey()) && mn.desc.equals(method.getValue()) && (mn.access & ACC_STATIC) != 0)) {
             FieldNode[] syns = innerNode.fields.stream().filter(fn -> (fn.access & ACC_SYNTHETIC) != 0).toArray(FieldNode[]::new);
             builder.addFieldMapping(inner, syns[syns.length - 1].name, syns[syns.length - 1].desc, "this$0"); //we only need the last syn field, as we can't restore values
           } // else it is a static anonymous class, and we do not restore vals;

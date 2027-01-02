@@ -1,8 +1,6 @@
 package de.heisluft.deobf.tooling;
 
-import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsHandlers;
-import de.heisluft.deobf.tooling.binfix.MappingsProvider;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -13,10 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-
-import static de.heisluft.function.FunctionalUtil.thrc;
 
 /**
  * A utility to remap source level files such as patches and ATs
@@ -101,10 +96,14 @@ public class SrcLevelRemapper implements Util {
    *     if any source files could not be read or any remapped source file could not be written
    */
   private void remapAllFiles(Path inDirectory, Path outDirectory) throws IOException {
-    Files.walk(inDirectory).filter(Files::isRegularFile).forEach(thrc(p -> {
+    Files.walk(inDirectory).filter(Files::isRegularFile).forEach(p -> {
       Path target = outDirectory.resolve(inDirectory.relativize(p));
-      Files.createDirectories(target.getParent());
-      remapSingleFile(p, target);
-    }));
+      try {
+        Files.createDirectories(target.getParent());
+        remapSingleFile(p, target);
+      } catch (IOException e) {
+        e.printStackTrace();
+      }
+    });
   }
 }

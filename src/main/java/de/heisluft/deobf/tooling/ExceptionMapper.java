@@ -1,6 +1,5 @@
 package de.heisluft.deobf.tooling;
 
-import de.heisluft.function.Tuple2;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
@@ -76,7 +75,7 @@ public class ExceptionMapper implements Util {
 
     private final Set<String> thrownExTypes = new HashSet<>();
 
-    private final Map<Label, Tuple2<Label, List<String>>> tryBlocks = new HashMap<>();
+    private final Map<Label, Map.Entry<Label, List<String>>> tryBlocks = new HashMap<>();
     private final Map<Label, List<String>> tryEnds = new HashMap<>();
     private final List<String> caughtExceptions = new ArrayList<>();
     private final Stack<Label> awaited = new Stack<>();
@@ -110,7 +109,7 @@ public class ExceptionMapper implements Util {
     }
 
     public void visitTryCatchBlock(Label start, Label end, Label handler, String type) {
-      tryBlocks.computeIfAbsent(start, k -> new Tuple2<>(end, new ArrayList<>()))._2.add(type);
+      tryBlocks.computeIfAbsent(start, k -> Map.entry(end, new ArrayList<>())).getValue().add(type);
       tryEnds.computeIfAbsent(end, k -> new ArrayList<>()).add(type);
       catchBlocks.put(handler, type);
       super.visitTryCatchBlock(start, end, handler, type);
@@ -503,9 +502,9 @@ public class ExceptionMapper implements Util {
         caughtExceptions.removeAll(tryEnds.get(awaited.pop()));
       }
       if(tryBlocks.containsKey(label)) {
-        Tuple2<Label, List<String>> endInfo = tryBlocks.get(label);
-        awaited.push(endInfo._1);
-        caughtExceptions.addAll(endInfo._2);
+        Map.Entry<Label, List<String>> endInfo = tryBlocks.get(label);
+        awaited.push(endInfo.getKey());
+        caughtExceptions.addAll(endInfo.getValue());
       }
       if(catchBlocks.containsKey(label)) stack.push(desc(catchBlocks.get(label)));
       super.visitLabel(label);

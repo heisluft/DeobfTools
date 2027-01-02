@@ -1,6 +1,5 @@
 package de.heisluft.deobf.tooling;
 
-import de.heisluft.function.Tuple2;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
@@ -21,7 +20,7 @@ public class Sigmund implements Util{
 
   private final JDKClassProvider classProvider;
   private final Map<String, ClassNode> classes;
-  private final Map<String, Map<String, Tuple2<FieldNode, Map<String, Integer>>>> paramGuesses = new HashMap<>();
+  private final Map<String, Map<String, Map.Entry<FieldNode, Map<String, Integer>>>> paramGuesses = new HashMap<>();
 
   private boolean isAssignableFrom(String maybe, String impl) {
     if(maybe.equals(impl)) return true;
@@ -49,7 +48,7 @@ public class Sigmund implements Util{
         if(classes.containsKey(cName)) return;
         ClassNode c = classProvider.getClassNode(cName);
         if(c == null || c.signature == null || !c.signature.startsWith("<")) return;
-        paramGuesses.computeIfAbsent(classNode.name, k -> new HashMap<>()).put(fieldNode.name, new Tuple2<>(fieldNode, null));
+        paramGuesses.computeIfAbsent(classNode.name, k -> new HashMap<>()).put(fieldNode.name, Map.entry(fieldNode, new HashMap<>()));
       });
     });
 

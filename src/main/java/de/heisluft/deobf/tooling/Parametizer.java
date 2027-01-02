@@ -1,6 +1,7 @@
 package de.heisluft.deobf.tooling;
 
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.ParameterNode;
 
 import java.io.IOException;
@@ -15,29 +16,30 @@ import java.util.List;
 import java.util.PrimitiveIterator;
 import java.util.stream.Stream;
 
-import static de.heisluft.function.FunctionalUtil.*;
-
 public class Parametizer implements Util {
 
   private Parametizer(Path inputPath, Path mappingsPath, Path outputPath) throws IOException {
     List<String> lines = new ArrayList<>();
     Files.copy(inputPath, outputPath, StandardCopyOption.REPLACE_EXISTING);
     try(FileSystem system = createFS(outputPath)) {
-      Files.walk(system.getPath("/")).filter(p -> p.toString().endsWith(".class") && Stream.of("/paulscode", "/com/jcraft").noneMatch(s -> p.toString().startsWith(s))).map(thr(path -> parseClass(path, 0))).forEach(cn -> {
-        cn.methods.forEach(mn -> {
-          List<String> paramNames = nameParams(mn.desc);
-          List<ParameterNode> params = new ArrayList<>();
-          for(String s : paramNames) {
-            params.add(new ParameterNode(s, 0));
-            lines.add(cn.name + " " + mn.name + " " + mn.desc + " " + s + " " + s);
-          }
-          mn.parameters = params;
-        });
-        ClassWriter writer = new ClassWriter(0);
-        cn.accept(writer);
+      Files.walk(system.getPath("/")).filter(p -> p.toString().endsWith(".class") && Stream.of("/paulscode", "/com/jcraft").noneMatch(s -> p.toString().startsWith(s))).forEach(path -> {
         try {
+          ClassNode cn = parseClass(path, 0);
+          cn.methods.forEach(mn -> {
+            List<String> paramNames = nameParams(mn.desc);
+            List<ParameterNode> params = new ArrayList<>();
+            for(String s : paramNames) {
+              params.add(new ParameterNode(s, 0));
+              lines.add(cn.name + " " + mn.name + " " + mn.desc + " " + s + " " + s);
+            }
+            mn.parameters = params;
+          });
+          ClassWriter writer = new ClassWriter(0);
+          cn.accept(writer);
           Files.write(system.getPath("/" + system.getPath(cn.name) + ".class"), writer.toByteArray(), StandardOpenOption.TRUNCATE_EXISTING);
-        } catch(IOException e) {e.printStackTrace();}
+        } catch(IOException e) {
+          e.printStackTrace();
+        }
       });
     }
     lines.forEach(System.out::println);

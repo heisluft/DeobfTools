@@ -1,18 +1,12 @@
 package de.heisluft.deobf.tooling;
 
-import de.heisluft.deobf.mappings.ExtraDataKey;
+import de.heisluft.deobf.mappings.ExtraMethodDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.LdcInsnNode;
-import org.objectweb.asm.tree.MethodInsnNode;
-import org.objectweb.asm.tree.MultiANewArrayInsnNode;
-import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.*;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -38,13 +32,13 @@ public class Remapper implements Util {
 
   private Set<String> findMethodExceptions(ClassNode cls, String mdName, String mdDesc, Mappings mappings, boolean disableRecursion) {
     //Exception found
-    if(mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExtraData(cls.name, mdName, mdDesc, ExtraDataKey.EXCEPTIONS);
+    if(mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExtraData(cls.name, mdName, mdDesc, ExtraMethodDataKey.EXCEPTIONS);
     //Try inheritance
     return disableRecursion ? null : findMethodExceptionsRec(cls, mdName, mdDesc, mappings);
   }
 
   private Set<String> findMethodExceptionsRec(ClassNode cls, String mdName, String mdDesc, Mappings mappings) {
-    if(INHERITABLE_METHODS.getOrDefault(cls.name, new HashSet<>(0)).contains(new ClassMember(mdName, mdDesc)) && mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExtraData(cls.name, mdName, mdDesc, ExtraDataKey.EXCEPTIONS);
+    if(INHERITABLE_METHODS.getOrDefault(cls.name, new HashSet<>(0)).contains(new ClassMember(mdName, mdDesc)) && mappings.hasMethodMapping(cls.name, mdName, mdDesc)) return mappings.getExtraData(cls.name, mdName, mdDesc, ExtraMethodDataKey.EXCEPTIONS);
     Set<String> result;
     if(classNodes.containsKey(cls.superName) && mappings.hasClassMapping(cls.superName) && (result = findMethodExceptionsRec(classNodes.get(cls.superName), mdName, mdDesc, mappings)) != null) return result;
     for(String iface : cls.interfaces) if(classNodes.containsKey(iface) && mappings.hasClassMapping(iface) && (result = findMethodExceptionsRec(classNodes.get(iface), mdName, mdDesc, mappings)) != null) return result;
@@ -82,25 +76,37 @@ public class Remapper implements Util {
 
   public void remapJar(Path inputPath, Mappings mappings, Path outputPath, List<Predicate<String>> ignoreRules,
       boolean stripBridgeAccess, boolean explicitExceptions) throws IOException {
+    var anonData = new HashMap<String, MethodID>();
+    mappings.forAllExtraData(ExtraMethodDataKey.ANONYMOUS_CLASSES, (cName, memberName, memberDesc, data) ->
+      data.forEach(cn -> anonData.put(cn, new MethodID(cName, memberName, memberDesc)))
+    );
     classNodes.putAll(parseClasses(inputPath, ignoreRules, 0));
     classNodes.values().forEach(node -> {
-          node.methods.forEach(mn -> {
-            if(stripBridgeAccess && isSynthetic(mn.access) && !Type.getInternalName(Enum.class).equals(node.superName) && (mn.access & Opcodes.ACC_BRIDGE) == Opcodes.ACC_BRIDGE) {
-              System.out.println("class " + mappings.getClassName(node.name) + node.interfaces + " contains bridge method " + mn.name + ". It may have been an anonymous class");
-              System.out.println("The remapper will now strip the bridge AND synthetic flag. This CAN introduce compile errors later on and it makes regenerification much harder");
-              System.out.println("Look into generating the specialized method?");
-              mn.access ^= Opcodes.ACC_BRIDGE;
-              mn.access ^= Opcodes.ACC_SYNTHETIC;
-            }
-            if(Util.hasNone(mn.access, Opcodes.ACC_PRIVATE))
-              INHERITABLE_METHODS.computeIfAbsent(node.name, s -> new HashSet<>()).add(new ClassMember(mn.name, mn.desc));
-          });
-          node.fields.forEach(fn -> {
-            if(Util.hasNone(fn.access, Opcodes.ACC_PRIVATE))
-              SUBCLASS_ACCESSIBLE_FIELDS.computeIfAbsent(node.name, s -> new HashSet<>()).add(new ClassMember(fn.name, fn.desc));
-          });
+      if(anonData.containsKey(node.name)) {
+        var methodId = anonData.get(node.name);
+        var icn = new InnerClassNode(node.name, null, null, 0);
+        node.innerClasses.add(icn);
+        node.outerMethod = methodId.methodName();
+        node.outerMethodDesc = methodId.methodDesc();
+        node.outerClass = methodId.className();
+        if(classNodes.containsKey(methodId.className())) classNodes.get(methodId.className()).innerClasses.add(icn);
+      }
+      node.methods.forEach(mn -> {
+        if(stripBridgeAccess && isSynthetic(mn.access) && !Type.getInternalName(Enum.class).equals(node.superName) && (mn.access & Opcodes.ACC_BRIDGE) == Opcodes.ACC_BRIDGE) {
+          System.out.println("class " + mappings.getClassName(node.name) + node.interfaces + " contains bridge method " + mn.name + ". It may have been an anonymous class");
+          System.out.println("The remapper will now strip the bridge AND synthetic flag. This CAN introduce compile errors later on and it makes regenerification much harder");
+          System.out.println("Look into generating the specialized method?");
+          mn.access ^= Opcodes.ACC_BRIDGE;
+          mn.access ^= Opcodes.ACC_SYNTHETIC;
         }
-    );
+        if(Util.hasNone(mn.access, Opcodes.ACC_PRIVATE))
+          INHERITABLE_METHODS.computeIfAbsent(node.name, s -> new HashSet<>()).add(new ClassMember(mn.name, mn.desc));
+      });
+      node.fields.forEach(fn -> {
+        if(Util.hasNone(fn.access, Opcodes.ACC_PRIVATE))
+          SUBCLASS_ACCESSIBLE_FIELDS.computeIfAbsent(node.name, s -> new HashSet<>()).add(new ClassMember(fn.name, fn.desc));
+      });
+    });
     classNodes.values().forEach(n -> {
       n.fields.forEach(f -> {
         f.name = remapFieldName(n, f.name, f.desc, mappings);
